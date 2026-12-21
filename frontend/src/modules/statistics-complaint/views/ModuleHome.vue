@@ -54,6 +54,16 @@ function roomState(r: RoomStatus): string {
   if (r.occupied) return `在住（${r.guestName ?? ''}）`
   return r.cleanStatus === 'CLEAN' ? '可入住空房（净房）' : '空房待清洁（脏房）'
 }
+function submitYear() {
+  if (!Number.isInteger(Number(year.value)) || Number(year.value) < 2000 || Number(year.value) > 2100) {
+    message.value = '年份不合法'
+    return
+  }
+  return run(async () => {
+    months.value = await monthsOfYear(year.value)
+    yearTotal.value = await yearlyRevenue(year.value)
+  })
+}
 function submitComplaint() {
   if (!form.content.trim()) {
     message.value = '投诉内容不能为空'
@@ -110,8 +120,7 @@ onMounted(async () => {
     <h3>营业额</h3>
     <p>
       <input v-model="year" type="number" /> 年
-      <button @click="run(async () => {
-        months = await monthsOfYear(year); yearTotal = await yearlyRevenue(year) })">统计</button>
+      <button @click="submitYear">统计</button>
       <span v-if="yearTotal">全年营业额 ¥{{ yearTotal.revenue }}
         （结算 ¥{{ yearTotal.settlementTotal }} − 退款 ¥{{ yearTotal.refundTotal }}）</span>
     </p>

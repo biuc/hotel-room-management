@@ -37,6 +37,21 @@ async function run(fn: () => Promise<unknown>, okText: string) {
     message.value = e instanceof Error ? e.message : '操作失败'
   }
 }
+function submitCreate() {
+  if (!form.roomId) {
+    message.value = '先选客房'
+    return
+  }
+  return run(() => createTask(
+    { roomId: form.roomId, taskType: form.taskType, assigneeId: form.assigneeId || null }), '任务已创建')
+}
+function submitAssign(taskId: number) {
+  if (!form.assigneeId) {
+    message.value = '先选分派的人'
+    return
+  }
+  return run(() => assignTask(taskId, form.assigneeId), '已分派')
+}
 onMounted(async () => {
   await load()
   try {
@@ -56,8 +71,7 @@ onMounted(async () => {
     <p v-if="message">{{ message }}</p>
 
     <h3>新建任务</h3>
-    <form @submit.prevent="run(() => createTask(
-      { roomId: form.roomId, taskType: form.taskType, assigneeId: form.assigneeId || null }), '任务已创建')">
+    <form @submit.prevent="submitCreate">
       <label>客房 <select v-model="form.roomId">
         <option v-for="o in rooms" :key="o.id" :value="o.id">{{ o.label }}</option></select></label>
       <label>类型 <select v-model="form.taskType">
@@ -95,7 +109,7 @@ onMounted(async () => {
           <td>{{ t.assigneeName ?? '未分派' }}</td><td>{{ t.completedAt ?? '' }}</td>
           <td>
             <button v-if="t.status !== 'DONE'"
-              @click="run(() => assignTask(t.taskId, form.assigneeId), '已分派')">分派给我选的人</button>
+              @click="submitAssign(t.taskId)">分派给我选的人</button>
             <button v-if="t.status === 'PENDING'"
               @click="run(() => startTask(t.taskId), '已开始')">开始</button>
             <button v-if="t.status !== 'DONE'"

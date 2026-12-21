@@ -59,6 +59,28 @@ function submitRule() {
     nightlyPrice: Number(form.nightlyPrice), priority: Number(form.priority),
   }), '规则已添加')
 }
+function submitQuote() {
+  if (!quoteForm.date) {
+    message.value = '先选试算日期'
+    return
+  }
+  return run(async () => {
+    quoteResult.value = await quote(quoteForm.roomTypeId, quoteForm.date, quoteForm.memberLevel)
+  })
+}
+function submitOccupancy() {
+  if (!occForm.start || !occForm.end) {
+    message.value = '先选统计的开始和结束日期'
+    return
+  }
+  if (occForm.end <= occForm.start) {
+    message.value = '结束日期必须晚于开始日期'
+    return
+  }
+  return run(async () => {
+    occupancyResult.value = await occupancy(occForm.start, occForm.end)
+  })
+}
 onMounted(async () => {
   await load()
   try {
@@ -103,8 +125,7 @@ onMounted(async () => {
     </table>
 
     <h3>房价试算</h3>
-    <form @submit.prevent="run(async () => {
-      quoteResult = await quote(quoteForm.roomTypeId, quoteForm.date, quoteForm.memberLevel) })">
+    <form @submit.prevent="submitQuote">
       <label>房型 <select v-model="quoteForm.roomTypeId">
         <option v-for="o in roomTypes" :key="o.id" :value="o.id">{{ o.label }}</option></select></label>
       <label>日期 <input v-model="quoteForm.date" type="date" /></label>
@@ -118,8 +139,7 @@ onMounted(async () => {
     </form>
 
     <h3>入住率</h3>
-    <form @submit.prevent="run(async () => {
-      occupancyResult = await occupancy(occForm.start, occForm.end) })">
+    <form @submit.prevent="submitOccupancy">
       <label>开始 <input v-model="occForm.start" type="date" /></label>
       <label>结束（不含） <input v-model="occForm.end" type="date" /></label>
       <button type="submit">统计</button>
