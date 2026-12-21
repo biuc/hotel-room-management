@@ -1,5 +1,5 @@
 import type { RouteRecordRaw } from 'vue-router'
-import ModuleHome from './ModuleHome.vue'
+import ModuleHome from './views/ModuleHome.vue'
 
 const routes: RouteRecordRaw[] = [
   { path: '/front-desk', name: 'front-desk', component: ModuleHome },
