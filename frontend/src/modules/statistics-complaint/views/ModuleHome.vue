@@ -40,6 +40,15 @@ async function run(fn: () => Promise<unknown>, okText = '') {
     message.value = e instanceof Error ? e.message : '操作失败'
   }
 }
+function queryAvailable() {
+  if (!range.start || !range.end) {
+    message.value = '先选开始和结束时间'
+    return
+  }
+  return run(async () => {
+    rooms.value = await availableRooms(`${range.start}:00`, `${range.end}:00`)
+  })
+}
 function roomState(r: RoomStatus): string {
   if (r.status !== 'ENABLED') return '停用'
   if (r.occupied) return `在住（${r.guestName ?? ''}）`
@@ -83,9 +92,7 @@ onMounted(async () => {
       <label><input v-model="availableOnly" type="checkbox" @change="load" /> 只看可入住空房</label>
       <input v-model="range.start" type="datetime-local" />
       <input v-model="range.end" type="datetime-local" />
-      <button @click="run(async () => {
-        rooms = await availableRooms(`${range.start}:00`, `${range.end}:00`) })">
-        按时段查可入住空房</button>
+      <button @click="queryAvailable">按时段查可入住空房</button>
       <button @click="load">恢复全部房态</button>
     </p>
     <table>
