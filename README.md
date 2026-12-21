@@ -53,11 +53,19 @@ db/         initializeTables.sql 为六人 SQL 片段按功能拼装的总初始
 
 环境要求：JDK 17、Node ^22.18 或 >=24.12、pnpm 10、MySQL 8。
 
-后端（先在 MySQL 建库 `hotel_room_management`，密码用环境变量传入，不写进仓库）：
+先建库并导入表结构和初始数据（18 张表）：
+
+```bash
+mysql -u root -p -e "CREATE DATABASE hotel_room_management DEFAULT CHARACTER SET utf8mb4;"
+mysql -u root -p hotel_room_management < db/initializeTables.sql
+mysql -u root -p hotel_room_management < db/seed.sql
+```
+
+后端数据库连接写在 `backend/src/main/resources/application.yml`：本地 MySQL、账号 `root`、密码 `123456`。自己本地 root 密码不是这个的，改 `application.yml` 里的 `password` 一行再启动：
 
 ```bash
 cd backend
-DB_USERNAME=root DB_PASSWORD=你的密码 ./mvnw spring-boot:run
+./mvnw spring-boot:run
 # 健康检查：http://localhost:8080/api/health
 ```
 
@@ -73,4 +81,5 @@ pnpm dev
 ## 当前状态
 
 - 需求分析已完成（v5），存放在课程资料仓库 `spim-myth` 的 `lis/shujvku/work-group/2/v5/`。
-- 项目骨架已搭建：后端单工程分包、前端按模块分目录、每模块一个占位页和 ping 接口；业务代码待各模块填充，建表 SQL 待 E-R 转关系模式定版。
+- 六个业务模块已全部实现并合并进 `main`，需求分析 33 条功能需求（FR-01～FR-33）均有对应接口和页面；数据库 18 张表，设计说明见 `docs/database-design.md`。
+- 已做本地联调验证：MySQL 8 建表与初始数据执行成功，前后端跑通预订→入住→消费→换房→房务→退房结算→统计/投诉全链路，45 项接口测试全部通过。
