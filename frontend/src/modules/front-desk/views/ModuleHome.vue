@@ -40,6 +40,10 @@ async function run(fn: () => Promise<unknown>, okText: string) {
   }
 }
 function submitCheckIn() {
+  if (!form.customerId || !form.roomId) {
+    message.value = '先选顾客和客房'
+    return
+  }
   if (!form.expectedCheckOut) {
     message.value = '先选预计离店时间'
     return
@@ -62,6 +66,10 @@ function submitPayment() {
     { paymentType: action.paymentType, amount: Number(action.amount), payMethod: action.payMethod }), '收款登记成功')
 }
 function submitConsumption() {
+  if (!action.goodsId) {
+    message.value = '先选商品'
+    return
+  }
   if (!Number.isInteger(Number(action.quantity)) || Number(action.quantity) < 1) {
     message.value = '数量必须大于 0'
     return
@@ -72,6 +80,10 @@ function submitConsumption() {
     { goodsId: action.goodsId, quantity: Number(action.quantity) }), '消费登记成功')
 }
 function submitChangeRoom() {
+  if (!action.toRoomId) {
+    message.value = '先选目标客房'
+    return
+  }
   if (!(Number(action.fromRoomId) > 0)) {
     message.value = '先填原房间编号'
     return
