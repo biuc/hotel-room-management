@@ -6,7 +6,9 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * statistics-complaint 模块骨架占位接口，业务接口在本包 controller 下继续添加。
+ * 统计与投诉模块的探活接口，项目骨架阶段留下的。
+ * 访问 ping 地址能返回就绪信息，说明后端服务和本模块都正常启动。
+ * 正式业务接口在同包的正式 Controller 里，这个只用来确认服务活着。
  */
 @RestController
 @RequestMapping("/api/statistics-complaint")
