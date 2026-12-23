@@ -109,7 +109,7 @@ onMounted(async () => {
       <input v-model="range.start" type="datetime-local" />
       <input v-model="range.end" type="datetime-local" />
       <button @click="queryAvailable">按时段查可入住空房</button>
-      <button @click="resetRoomFilter">恢复全部房态</button>
+      <button @click="resetRoomFilter">重置查询条件</button>
     </p>
     <table>
       <thead><tr><th>房号</th><th>楼层</th><th>房型</th><th>清洁</th><th>启用</th><th>综合状态</th></tr></thead>
