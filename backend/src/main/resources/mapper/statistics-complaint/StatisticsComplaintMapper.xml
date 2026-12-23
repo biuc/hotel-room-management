@@ -1,8 +1,20 @@
 <?xml version="1.0" encoding="UTF-8" ?>
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!-- 这个文件就是统计与投诉模块的数据库操作清单 -->
+<!-- Java 那边调用哪个方法 就来这里找同名的那段 SQL 来执行 -->
+<!-- namespace 写的是 Mapper 接口的完整名字 靠它把这个文件和 Java 接口对上 -->
 <mapper namespace="com.hotel.statisticscomplaint.mapper.StatisticsComplaintMapper">
 
+    <!-- 这一段是房态查询的公共部分 后面两个查询都要用它 -->
+    <!-- 先把这段抽出来放这里 后面直接引用 就不用把同样的 SQL 写两遍 -->
+    <!-- 查出来的是房间编号 房号 楼层 房型名字 清洁状态 启用状态 -->
+    <!-- occupied 表示现在有没有人住着 判断办法就是看用房记录里有没有还没结束的那条 -->
+    <!-- 用房记录的结束时间是空的 就说明客人还没退房 -->
+    <!-- guest_name 是在住客人的名字 从用房记录找到入住单 再从入住单找到顾客 -->
+    <!-- available 表示这间房现在能不能直接安排入住 -->
+    <!-- 房间得是启用状态 还得是干净的 还得没人住着 三个条件都满足才算能住 -->
+    <!-- 房间表里只有房型编号 所以要连上房型表才能拿到房型名字 -->
     <sql id="roomStatusSelect">
         SELECT r.room_id, r.room_no, r.floor, t.type_name AS room_type_name,
                r.clean_status, r.status,
@@ -18,6 +30,18 @@
         FROM room r JOIN room_type t ON t.room_type_id = r.room_type_id
     </sql>
 
+    <!-- 这一段是房态列表查询 页面上那张房态表的数据就是它查出来的 -->
+    <!-- resultType 写的是查出来的每一行要装进哪个 Java 类里面 -->
+    <!-- 先把上面那段公共查询当成一张临时表 再在外面按条件筛 -->
+    <!-- 这么套一层是因为 occupied 和 available 是算出来的列 -->
+    <!-- 算出来的列没法在同一层直接拿来当筛选条件 套一层就可以筛了 -->
+    <!-- where 和 if 是 MyBatis 的动态拼 SQL 写法 -->
+    <!-- 前端传了哪个条件 就拼上哪个条件 没传就不拼 -->
+    <!-- keyword 是房号关键词 用模糊匹配查 -->
+    <!-- cleanStatus 筛干净还是脏 status 筛启用还是停用 -->
+    <!-- availableOnly 为真的时候只看能直接入住的房 -->
+    <!-- roomTypeId 是按房型筛 最后按房号排好序 -->
+    <!-- 参数都是用占位符传进去的 走的是预编译 不会被拼成 SQL 注入 -->
     <select id="listRoomStatuses"
             resultType="com.hotel.statisticscomplaint.entity.StatisticsComplaintEntities$RoomStatus">
         SELECT * FROM (<include refid="roomStatusSelect"/>) s
@@ -32,6 +56,14 @@
         ORDER BY s.room_no
     </select>
 
+    <!-- 这一段是查某个时间段里面能入住的房 -->
+    <!-- 先要求房间是启用状态而且是干净的 -->
+    <!-- 然后排除掉和查询时间段撞上的用房记录 -->
+    <!-- 判断撞没撞上的办法就是看两个时间段有没有重叠 -->
+    <!-- 已有的用房开始时间比查询结束时间早 -->
+    <!-- 而且已有的用房要么还没结束要么结束时间比查询开始时间晚 -->
+    <!-- 这两个都成立就说明时间撞上了 这间房这个时间段不能再安排 -->
+    <!-- 还可以再按房型筛一下 最后按房号排好序 -->
     <select id="listAvailableRooms"
             resultType="com.hotel.statisticscomplaint.entity.StatisticsComplaintEntities$RoomStatus">
         SELECT * FROM (<include refid="roomStatusSelect"/>) s
@@ -45,11 +77,25 @@
         ORDER BY s.room_no
     </select>
 
+    <!-- 这一段是按付款类型把一段时间里面的金额加起来 -->
+    <!-- 营收统计就是靠它算的 Java 那边调两次 -->
+    <!-- 一次算结算收款的总额 一次算退款的总额 两个相减就是营收 -->
+    <!-- 押金和预收款不算进营收 所以这里只按类型精确筛 -->
+    <!-- 时间范围是左闭右开 开始时间算进去 结束时间不算 -->
+    <!-- 这样按月统计的时候相邻两个月不会重复算同一笔 -->
+    <!-- COALESCE 的意思是查不到数据的时候求和结果是空的 这时候就当成零 -->
+    <!-- 金额用 BigDecimal 接 因为钱不能用浮点数算 会有精度误差 -->
     <select id="sumPayments" resultType="java.math.BigDecimal">
         SELECT COALESCE(SUM(amount), 0) FROM payment
         WHERE payment_type = #{paymentType} AND paid_at &gt;= #{start} AND paid_at &lt; #{end}
     </select>
 
+    <!-- 这一段是投诉查询的公共部分 列表查询和单条查询都要用它 -->
+    <!-- 投诉表里存的只是各种编号 页面上要显示的是名字 所以要连表查 -->
+    <!-- 顾客表用普通连接 因为每条投诉都必须有提交的顾客 -->
+    <!-- 房间表用左连接 因为投诉可以不关联具体房间 -->
+    <!-- 员工表也用左连接 因为刚登记的投诉还没有处理人 -->
+    <!-- 要是用普通连接的话 没关联房间或者没人处理的投诉就会被查丢 -->
     <sql id="complaintSelect">
         SELECT cp.complaint_id, cp.customer_id, c.name AS customer_name, cp.check_in_id,
                cp.room_id, r.room_no, cp.content, cp.status, cp.handler_id,
@@ -60,6 +106,10 @@
         LEFT JOIN sys_user u ON u.user_id = cp.handler_id
     </sql>
 
+    <!-- 这一段是投诉列表查询 -->
+    <!-- 可以按处理状态筛 比如只看还没处理完的 -->
+    <!-- 也可以输关键词搜 顾客名字和投诉内容里面都搜 -->
+    <!-- 最后按登记时间倒序排 新登记的排在最前面 -->
     <select id="listComplaints"
             resultType="com.hotel.statisticscomplaint.entity.StatisticsComplaintEntities$Complaint">
         <include refid="complaintSelect"/>
@@ -73,19 +123,36 @@
         ORDER BY cp.created_at DESC
     </select>
 
+    <!-- 这一段是按投诉编号查单条投诉 -->
+    <!-- 处理投诉之前先把它查出来看看现在是什么状态 -->
+    <!-- 比如已经处理完的投诉就不能再处理了 这个判断在 Java 那边做 -->
     <select id="findComplaint"
             resultType="com.hotel.statisticscomplaint.entity.StatisticsComplaintEntities$Complaint">
         <include refid="complaintSelect"/> WHERE cp.complaint_id = #{complaintId}
     </select>
 
+    <!-- 这一段是登记一条新投诉 -->
+    <!-- 状态直接写成待处理 登记时间由数据库自己填当前时间 -->
+    <!-- useGeneratedKeys 的意思是插入之后把数据库自动生成的投诉编号拿回来 -->
+    <!-- 拿回来的编号会填到 Java 对象的 complaintId 属性里面 -->
+    <!-- 这样登记完马上就能知道这条投诉的编号是多少 -->
     <insert id="insertComplaint" useGeneratedKeys="true" keyProperty="complaintId">
         INSERT INTO complaint (customer_id, check_in_id, room_id, content, status)
         VALUES (#{customerId}, #{checkInId}, #{roomId}, #{content}, 'PENDING')
     </insert>
 
+    <!-- 这一段是数一下某个员工编号在员工表里面存不存在 -->
+    <!-- 处理投诉之前先校验一下处理人是不是真有这个员工 -->
+    <!-- 查出来是零就说明这个编号是瞎填的 Java 那边会报错拦下来 -->
     <select id="countUser" resultType="int">
         SELECT COUNT(*) FROM sys_user WHERE user_id = #{userId}
     </select>
+
+    <!-- 这一段是处理投诉 把处理人 状态 处理结果更新进去 -->
+    <!-- CASE WHEN 是条件判断的写法 -->
+    <!-- 只有状态变成已完成的时候才把处理完成时间写成当前时间 -->
+    <!-- 还在处理中的时候完成时间保持原样不动 -->
+    <!-- 最后按投诉编号定位 只更新这一条 -->
     <update id="handleComplaint">
         UPDATE complaint SET handler_id = #{handlerId}, status = #{status}, result = #{result},
                handled_at = CASE WHEN #{status} = 'DONE' THEN NOW() ELSE handled_at END
