@@ -1,8 +1,16 @@
 <?xml version="1.0" encoding="UTF-8" ?>
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!-- 这个文件是房价与查询模块的数据库操作清单 -->
+<!-- Java 那边调用哪个方法 就来这里找同名的那段 SQL 来执行 -->
+<!-- namespace 写的是 Mapper 接口的完整名字 靠它把这个文件和 Java 接口对上 -->
 <mapper namespace="com.hotel.pricingquery.mapper.PricingQueryMapper">
 
+    <!-- 这一段是房价规则列表查询 页面上那张规则表的数据就是它查出来的 -->
+    <!-- 规则表里只有房型编号 所以要连上房型表把房型名字一起查出来 -->
+    <!-- where 和 if 是 MyBatis 的动态拼 SQL 写法 -->
+    <!-- 前端传了房型就只看这个房型的规则 没传就全查出来 -->
+    <!-- 最后先按房型排 再按开始日期排 优先级高的排前面 -->
     <select id="listRules" resultType="com.hotel.pricingquery.entity.PricingQueryEntities$PriceRule">
         SELECT pr.rule_id, pr.room_type_id, t.type_name AS room_type_name,
                pr.start_date, pr.end_date, pr.member_level, pr.nightly_price, pr.priority
@@ -12,37 +20,68 @@
         </where>
         ORDER BY pr.room_type_id, pr.start_date, pr.priority DESC
     </select>
+
+    <!-- 这一段是新增一条房价规则 -->
+    <!-- 会员等级可以不填 不填就表示这条规则不限等级所有人适用 -->
+    <!-- useGeneratedKeys 的意思是插入之后把数据库自动生成的规则编号拿回来 -->
+    <!-- 拿回来的编号会填到 Java 对象的 ruleId 属性里面 -->
     <insert id="insertRule" useGeneratedKeys="true" keyProperty="ruleId">
         INSERT INTO price_rule (room_type_id, start_date, end_date, member_level, nightly_price, priority)
         VALUES (#{roomTypeId}, #{startDate}, #{endDate}, #{memberLevel}, #{nightlyPrice}, #{priority})
     </insert>
+
+    <!-- 这一段是修改一条房价规则 按规则编号定位只改这一条 -->
+    <!-- 房型 日期 会员等级 价格 优先级都可以改 -->
     <update id="updateRule">
         UPDATE price_rule SET room_type_id = #{roomTypeId}, start_date = #{startDate},
                end_date = #{endDate}, member_level = #{memberLevel},
                nightly_price = #{nightlyPrice}, priority = #{priority}
         WHERE rule_id = #{ruleId}
     </update>
+
+    <!-- 这一段是删除一条房价规则 按规则编号删 -->
+    <!-- 规则删掉之后定价就会落到下一层规则或者基础房价 -->
     <delete id="deleteRule">DELETE FROM price_rule WHERE rule_id = #{ruleId}</delete>
 
+    <!-- 这一段是按房型编号查房型名字 报价的时候显示给人看的 -->
     <select id="findRoomTypeName" resultType="java.lang.String">
         SELECT type_name FROM room_type WHERE room_type_id = #{roomTypeId}
     </select>
+
+    <!-- 这一段是查会员专属价 定价的时候最先查它 -->
+    <!-- 条件是房型对得上 会员等级对得上 查询日期落在规则有效期里面 -->
+    <!-- 有效期两头都算 开始日期当天和结束日期当天都适用 -->
+    <!-- 要是同时有好几条都对得上 就按优先级从高到低排 -->
+    <!-- 优先级一样的话编号大的排前面 也就是后建的规则优先 -->
+    <!-- 最后只取排第一的那条价格 查不到就返回空 -->
     <select id="findMemberRulePrice" resultType="java.math.BigDecimal">
         SELECT nightly_price FROM price_rule
         WHERE room_type_id = #{roomTypeId} AND member_level = #{memberLevel}
           AND start_date &lt;= #{date} AND end_date &gt;= #{date}
         ORDER BY priority DESC, rule_id DESC LIMIT 1
     </select>
+
+    <!-- 这一段是查不限等级的通用价 专属价查不到的时候再查它 -->
+    <!-- 会员等级为空就表示这条规则所有等级都适用 -->
+    <!-- 排序和取第一条的办法和上面专属价一样 -->
     <select id="findGeneralRulePrice" resultType="java.math.BigDecimal">
         SELECT nightly_price FROM price_rule
         WHERE room_type_id = #{roomTypeId} AND member_level IS NULL
           AND start_date &lt;= #{date} AND end_date &gt;= #{date}
         ORDER BY priority DESC, rule_id DESC LIMIT 1
     </select>
+
+    <!-- 这一段是查房型基础价 前面两层规则都查不到的时候用它兜底 -->
+    <!-- 所以定价顺序就是会员专属价 通用规则价 基础价 一层一层往下找 -->
     <select id="findBasePrice" resultType="java.math.BigDecimal">
         SELECT base_price FROM room_type WHERE room_type_id = #{roomTypeId}
     </select>
 
+    <!-- 这一段是入住记录查询的公共部分 历史查询和在店客人查询都要用它 -->
+    <!-- 查的是入住单信息 连上顾客表把客人名字一起带出来 -->
+    <!-- room_nos 是把这张入住单用过的房号拼成一串显示 -->
+    <!-- 换过房的客人会有好几个房号 用逗号拼起来一目了然 -->
+    <!-- DISTINCT 是去重 同一间房住过两次也只显示一次房号 -->
     <sql id="staySelect">
         SELECT ci.check_in_id, ci.customer_id, c.name AS customer_name,
                ci.check_in_time, ci.expected_check_out, ci.actual_check_out,
@@ -53,6 +92,11 @@
         FROM check_in ci JOIN customer c ON c.customer_id = ci.customer_id
     </sql>
 
+    <!-- 这一段是客人入住历史查询 在住的和已经退房的都查 -->
+    <!-- 可以输关键词搜 客人名字和手机号里面都搜 -->
+    <!-- 也可以指定某个顾客 或者指定入住时间范围 -->
+    <!-- 时间范围是左闭右开 开始算进去结束不算 相邻时段不会重复 -->
+    <!-- 最后按入住时间倒序排 最近入住的排在最前面 -->
     <select id="listStayHistory" resultType="com.hotel.pricingquery.entity.PricingQueryEntities$StayHistory">
         <include refid="staySelect"/>
         <where>
@@ -66,6 +110,9 @@
         ORDER BY ci.check_in_time DESC
     </select>
 
+    <!-- 这一段是在店客人查询 只查状态还是在住的入住单 -->
+    <!-- 已经退房的不显示 也可以输关键词按名字或者手机号搜 -->
+    <!-- 按入住时间正序排 住得最久的排在最前面 -->
     <select id="listCurrentGuests" resultType="com.hotel.pricingquery.entity.PricingQueryEntities$StayHistory">
         <include refid="staySelect"/>
         WHERE ci.status = 'STAYING'
@@ -75,10 +122,20 @@
         ORDER BY ci.check_in_time
     </select>
 
+    <!-- 这一段是数启用状态的房间有几间 -->
+    <!-- 算入住率的时候要用它当分母 停用的房不算进总房数 -->
     <select id="countEnabledRooms" resultType="int">
         SELECT COUNT(*) FROM room WHERE status = 'ENABLED'
     </select>
 
+    <!-- 这一段是算一段时间里面一共住了多少间夜 入住率的分子就是它 -->
+    <!-- 每条用房记录只算和查询时段重叠的那部分天数 -->
+    <!-- 开始取用房开始和查询开始里面晚的那个 结束取用房结束和查询结束里面早的那个 -->
+    <!-- 还没退房的记录结束时间是空的 就按查询结束时间算 -->
+    <!-- 两个日期相减就是这条记录在查询时段里面占的晚数 -->
+    <!-- 当天入住当天退房相减是零晚 这是个已知口径 -->
+    <!-- GREATEST 是保底不让结果变成负数 COALESCE 是没数据的时候当成零 -->
+    <!-- 最后把所有记录的晚数加起来就是总间夜数 -->
     <select id="sumOccupiedRoomNights" resultType="java.lang.Long">
         SELECT COALESCE(SUM(GREATEST(0, DATEDIFF(
             LEAST(COALESCE(DATE(ru.end_time), #{end}), #{end}),
