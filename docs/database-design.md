@@ -65,9 +65,9 @@ E-R 图（14 个实体）转关系模式时做了以下修正，逐条对应评�
 - 入住状态：`STAYING` / `CHECKED_OUT`
 - 房务任务：类型 `CHECK` / `CLEAN` / `DAILY_CLEAN`，状态 `PENDING` / `PROCESSING` / `DONE`
 - 投诉状态：`PENDING` / `PROCESSING` / `DONE`
-- 款项类型：`DEPOSIT` 押金 / `PREPAY` 预收款 / `SETTLEMENT` 结算收款 / `REFUND` 退款；
+- 款项类型：`DEPOSIT` 押金 / `PREPAY` 预收款 / `SETTLEMENT` 结算收款 / `REFUND` 退款 / `DEPOSIT_REFUND` 退押金；
   金额恒为正，方向由类型决定。**营业额 = SETTLEMENT − REFUND**（按入账时间归期），
-  押金与预收款不计营业额，避免与结算重复。
+  押金、预收款与退押金不计营业额，避免与结算重复。
 - 房价选取：会员专属规则优先于不限等级规则，同层取 priority 大者，
   无规则时用房型基础房价；成交价写入用房记录快照。
 - 入住率：统计期内实际入住客房夜数 ÷（启用客房数 × 统计天数）。
