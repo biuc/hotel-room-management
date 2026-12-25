@@ -1,8 +1,22 @@
 <?xml version="1.0" encoding="UTF-8" ?>
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!-- 这个文件是房务模块的数据库操作清单 -->
+<!-- Java 那边调用哪个方法 就来这里找同名的那段 SQL 来执行 -->
+<!-- namespace 写的是 Mapper 接口的完整名字 靠它把这个文件和 Java 接口对上 -->
+<!-- 参数都是用占位符传进去的 走的是预编译 不会被拼成 SQL 注入 -->
 <mapper namespace="com.hotel.housekeeping.mapper.HousekeepingMapper">
 
+    <!-- 这一段是房务任务查询的公共部分 列表查询和单条查询都要用它 -->
+    <!-- 先抽出来放这里 后面直接引用 就不用把同样的 SQL 写两遍 -->
+    <!-- 查出来的是任务编号 房间编号 房号 清洁状态 入住单编号 -->
+    <!-- 还有任务类型 任务日期 任务状态 负责员工编号和名字 -->
+    <!-- 以及任务的创建时间和完成时间 -->
+    <!-- 任务表里只有房间编号和员工编号 页面上要显示的是房号和名字 -->
+    <!-- 所以要连上房间表拿房号和清洁状态 -->
+    <!-- 房间表用普通连接 因为每条任务都必须对应一间真房间 -->
+    <!-- 员工表用左连接 因为任务可以先建好还没分派给任何人 -->
+    <!-- 要是用普通连接 没分派的任务就会被查丢 -->
     <sql id="taskSelect">
         SELECT ht.task_id, ht.room_id, r.room_no, r.clean_status, ht.check_in_id,
                ht.task_type, ht.task_date, ht.status, ht.assignee_id,
@@ -12,6 +26,15 @@
         LEFT JOIN sys_user u ON u.user_id = ht.assignee_id
     </sql>
 
+    <!-- 这一段是房务任务列表查询 页面上那张任务表的数据就是它查出来的 -->
+    <!-- resultType 写的是查出来的每一行要装进哪个 Java 类里面 -->
+    <!-- 先引用上面那段公共查询 再在后面按条件筛 -->
+    <!-- where 和 if 是 MyBatis 的动态拼 SQL 写法 -->
+    <!-- 前端传了哪个条件就拼上哪个条件 没传就不拼 -->
+    <!-- status 按任务状态筛 taskType 按任务类型筛 -->
+    <!-- taskDate 按任务日期筛 assigneeId 按负责员工筛 -->
+    <!-- 最后按任务日期倒序排 同一天的按任务编号倒序排 -->
+    <!-- 这样最新建的任务排在最前面 一眼就能看到 -->
     <select id="listTasks" resultType="com.hotel.housekeeping.entity.HousekeepingTask">
         <include refid="taskSelect"/>
         <where>
@@ -23,49 +46,102 @@
         ORDER BY ht.task_date DESC, ht.task_id DESC
     </select>
 
+    <!-- 这一段是按任务编号查单条任务 -->
+    <!-- 分派 开始 完成之前先把它查出来确认存在 -->
+    <!-- 新建任务成功以后也靠它把完整信息查回来返回给前端 -->
+    <!-- 查不到的时候返回空 Java 那边会报错拦下来 -->
     <select id="findById" resultType="com.hotel.housekeeping.entity.HousekeepingTask">
         <include refid="taskSelect"/> WHERE ht.task_id = #{taskId}
     </select>
 
+    <!-- 这一段是新建一条房务任务 -->
+    <!-- 状态直接写成待处理 不管前端传什么都不听 -->
+    <!-- 这样能保证新任务一律从待处理开始往下走 -->
+    <!-- useGeneratedKeys 表示插入以后把数据库自动生成的任务编号拿回来 -->
+    <!-- 拿回来的编号会填到 Java 对象的 taskId 属性里面 -->
+    <!-- 入住单编号可以是空的 手工建的任务不一定关联某张入住单 -->
+    <!-- 同一房间同一天同类型只能有一条 靠数据库唯一键拦着 -->
+    <!-- 撞上唯一键时 Java 那边会把异常换成一句人话提示 -->
     <insert id="insertTask" useGeneratedKeys="true" keyProperty="taskId">
         INSERT INTO housekeeping_task (room_id, check_in_id, task_type, task_date, status, assignee_id)
         VALUES (#{roomId}, #{checkInId}, #{taskType}, #{taskDate}, 'PENDING', #{assigneeId})
     </insert>
 
+    <!-- 这一段是数一下某个房间编号在房间表里面存不存在 -->
+    <!-- 新建任务之前先校验房间是不是真有这间 -->
+    <!-- 查出来是零就说明房间编号是瞎填的 Java 那边会报错拦下来 -->
     <select id="countRoom" resultType="int">
         SELECT COUNT(*) FROM room WHERE room_id = #{roomId}
     </select>
 
+    <!-- 这一段是数一下某个员工编号在员工表里面存不存在 -->
+    <!-- 新建任务带了负责员工或者分派任务之前先校验一遍 -->
+    <!-- 查出来是零就说明这个编号是瞎填的 Java 那边会报错拦下来 -->
     <select id="countUser" resultType="int">
         SELECT COUNT(*) FROM sys_user WHERE user_id = #{userId}
     </select>
 
+    <!-- 这一段是把任务分派给某个员工 只改负责员工这一个字段 -->
+    <!-- 条件里面带了状态不是已完成 已完成的任务不让再分派 -->
+    <!-- Java 那边看更新了几行 是零就说明任务已经完成了 -->
+    <!-- 把状态限制写进 SQL 里面能避免查完到改完之间状态被别人改掉 -->
     <update id="assign">
         UPDATE housekeeping_task SET assignee_id = #{assigneeId}
         WHERE task_id = #{taskId} AND status != 'DONE'
     </update>
+    <!-- 这一段是开始处理任务 把状态改成处理中 -->
+    <!-- 条件里面要求当前状态必须是待处理 -->
+    <!-- 已经在处理或者已经完成的任务在这里更新不到任何行 -->
+    <!-- Java 那边看到更新行数是零就报错告诉前端状态不对 -->
     <update id="start">
         UPDATE housekeeping_task SET status = 'PROCESSING'
         WHERE task_id = #{taskId} AND status = 'PENDING'
     </update>
+    <!-- 这一段是完成任务 把状态改成已完成 并记下完成时间 -->
+    <!-- 完成时间由数据库填当前时间 不用 Java 那边传 -->
+    <!-- 条件里面要求当前状态还不是已完成 防止重复完成 -->
+    <!-- 更新行数是零就说明它早就完成了 Java 那边会报错 -->
     <update id="complete">
         UPDATE housekeeping_task SET status = 'DONE', completed_at = NOW()
         WHERE task_id = #{taskId} AND status != 'DONE'
     </update>
+    <!-- 这一段是把房间改回净房 -->
+    <!-- 清洁类任务全部干完以后 Java 那边才调用它 -->
+    <!-- 只改清洁状态这一个字段 不动房间的启用状态 -->
+    <!-- 房间能不能入住还要看有没有人住着 光变干净不等于能住 -->
     <update id="markRoomClean">
         UPDATE room SET clean_status = 'CLEAN' WHERE room_id = #{roomId}
     </update>
+    <!-- 这一段是数某个房间还有多少条没干完的清洁类任务 -->
+    <!-- 清洁和每日清洁两种类型都算 查房任务不算 -->
+    <!-- 状态不是已完成的都算没干完 待处理和处理中都包括 -->
+    <!-- 还要把当前刚完成的那条排除掉 不然会把自己也数进去 -->
+    <!-- Java 那边拿到零才把房间改回净房 大于零就先保持脏房 -->
     <select id="countPendingCleanTasks" resultType="int">
         SELECT COUNT(*) FROM housekeeping_task
         WHERE room_id = #{roomId} AND task_id != #{excludeTaskId}
           AND task_type IN ('CLEAN', 'DAILY_CLEAN') AND status != 'DONE'
     </select>
 
+    <!-- 这一段是批量生成每日清洁任务 一次给所有在住房间都生成 -->
+    <!-- 在住的判断办法就是看用房记录的结束时间是不是空的 -->
+    <!-- 结束时间是空的说明客人还没退房 这间房今天需要打扫 -->
+    <!-- 用 DISTINCT 是怕同一间房有多条用房记录时重复生成 -->
+    <!-- INSERT IGNORE 表示撞上唯一键的那条直接跳过不报错 -->
+    <!-- 这样定时任务重复跑或者手工多点几次都不会重复生成 -->
+    <!-- 生成的任务类型统一写每日清洁 状态统一写待处理 -->
+    <!-- 还顺带把入住单编号带上 能看出这条任务对应哪次入住 -->
+    <!-- Java 那边拿到的是这次实际新生成了多少条 -->
     <insert id="generateDailyCleanTasks">
         INSERT IGNORE INTO housekeeping_task (room_id, check_in_id, task_type, task_date, status)
         SELECT DISTINCT ru.room_id, ru.check_in_id, 'DAILY_CLEAN', #{taskDate}, 'PENDING'
         FROM room_use ru WHERE ru.end_time IS NULL
     </insert>
+    <!-- 这一段是把所有在住房间统一置成脏房 -->
+    <!-- 判断在住还是看用房记录结束时间是不是空的 -->
+    <!-- 每天生成清洁任务的同时把房间标脏 表示今天还没打扫 -->
+    <!-- 等清洁任务完成以后房间会再被改回净房 -->
+    <!-- 只改清洁状态 不影响客人继续住着 -->
     <update id="markStayingRoomsDirty">
         UPDATE room SET clean_status = 'DIRTY'
         WHERE room_id IN (SELECT room_id FROM room_use WHERE end_time IS NULL)

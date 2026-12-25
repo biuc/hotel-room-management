@@ -1,8 +1,16 @@
 <?xml version="1.0" encoding="UTF-8" ?>
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!-- 这个文件是基础数据模块的数据库操作清单 -->
+<!-- Java 那边调用哪个方法 就来这里找同名的那段 SQL 来执行 -->
+<!-- namespace 写的是 Mapper 接口的完整名字 靠它把这个文件和 Java 接口对上 -->
+<!-- 参数都是用占位符传进去的 走的是预编译 不会被拼成 SQL 注入 -->
 <mapper namespace="com.hotel.basicdata.mapper.BasicDataMapper">
 
+    <!-- 查用户列表 页面上那张用户表的数据就是它查出来的 -->
+    <!-- 只查编号账号姓名电话和状态 故意不查密码哈希 -->
+    <!-- 传了搜索词就按账号或者姓名模糊匹配 没传就查全部 -->
+    <!-- 最后按用户编号排好序 -->
     <select id="listUsers" resultType="com.hotel.basicdata.entity.SysUser">
         SELECT user_id, username, real_name, phone, status FROM sys_user
         <where>
@@ -13,58 +21,92 @@
         </where>
         ORDER BY user_id
     </select>
+    <!-- 按编号查单个用户 这一段带上了密码哈希 -->
+    <!-- 因为校验登录密码的时候需要拿到哈希来比对 -->
+    <!-- 普通列表查询用不到哈希所以不查它 -->
     <select id="findUserById" resultType="com.hotel.basicdata.entity.SysUser">
         SELECT user_id, username, password_hash, real_name, phone, status
         FROM sys_user WHERE user_id = #{userId}
     </select>
+    <!-- 新增一个用户 把账号密码哈希姓名电话写进用户表 -->
+    <!-- 状态不用写 数据库会给默认值 -->
+    <!-- useGeneratedKeys 表示插入后把数据库生成的用户编号拿回来 -->
+    <!-- 拿回来的编号填到 Java 对象的 userId 属性里面 -->
     <insert id="insertUser" useGeneratedKeys="true" keyProperty="userId">
         INSERT INTO sys_user (username, password_hash, real_name, phone)
         VALUES (#{username}, #{passwordHash}, #{realName}, #{phone})
     </insert>
+    <!-- 修改用户资料 按编号定位只改这一行 -->
+    <!-- 密码哈希那一段是动态拼的 只有传了新哈希才更新密码 -->
+    <!-- 没传就保持原密码不动 这样改姓名电话时不会把密码弄丢 -->
     <update id="updateUser">
         UPDATE sys_user SET username = #{username}, real_name = #{realName}, phone = #{phone}
         <if test="passwordHash != null">, password_hash = #{passwordHash}</if>
         WHERE user_id = #{userId}
     </update>
+    <!-- 只改某个用户的启用停用状态 -->
+    <!-- 停用代替删除 历史记录里面对这个用户的引用就不会断 -->
     <update id="updateUserStatus">
         UPDATE sys_user SET status = #{status} WHERE user_id = #{userId}
     </update>
+    <!-- 查某个用户拥有的全部角色编号 -->
+    <!-- 从用户角色关系表里面按用户编号筛出来再排好序 -->
     <select id="listUserRoleIds" resultType="java.lang.Long">
         SELECT role_id FROM user_role WHERE user_id = #{userId} ORDER BY role_id
     </select>
+    <!-- 删掉某个用户的全部角色关系 -->
+    <!-- 这是重新分配角色的第一步 先清干净再插新的 -->
     <delete id="deleteUserRoles">DELETE FROM user_role WHERE user_id = #{userId}</delete>
+    <!-- 给用户加一条角色关系 就是往关系表里面插一行 -->
+    <!-- 重新分配角色时每个角色调一次这一段 -->
     <insert id="insertUserRole">
         INSERT INTO user_role (user_id, role_id) VALUES (#{userId}, #{roleId})
     </insert>
 
+    <!-- 查全部角色 按编号排好序 -->
+    <!-- 角色表里面就是名称和说明这两样东西 -->
     <select id="listRoles" resultType="com.hotel.basicdata.entity.Role">
         SELECT role_id, role_name, description FROM role ORDER BY role_id
     </select>
+    <!-- 新增一个角色 插入后把生成的角色编号拿回来填到对象里面 -->
     <insert id="insertRole" useGeneratedKeys="true" keyProperty="roleId">
         INSERT INTO role (role_name, description) VALUES (#{roleName}, #{description})
     </insert>
+    <!-- 修改角色名称和说明 按编号定位只改这一行 -->
     <update id="updateRole">
         UPDATE role SET role_name = #{roleName}, description = #{description} WHERE role_id = #{roleId}
     </update>
+    <!-- 查某个角色拥有的全部权限编号 -->
+    <!-- 从角色权限关系表里面按角色编号筛出来再排好序 -->
     <select id="listRolePermissionIds" resultType="java.lang.Long">
         SELECT permission_id FROM role_permission WHERE role_id = #{roleId} ORDER BY permission_id
     </select>
+    <!-- 删掉某个角色的全部权限关系 -->
+    <!-- 这是重新分配权限的第一步 先清干净再插新的 -->
     <delete id="deleteRolePermissions">DELETE FROM role_permission WHERE role_id = #{roleId}</delete>
+    <!-- 给角色加一条权限关系 就是往关系表里面插一行 -->
+    <!-- 重新分配权限时每个权限调一次这一段 -->
     <insert id="insertRolePermission">
         INSERT INTO role_permission (role_id, permission_id) VALUES (#{roleId}, #{permissionId})
     </insert>
 
+    <!-- 查全部权限 按编号排好序 -->
+    <!-- 权限名称给人看 权限标识给程序判断用 两个都查出来 -->
     <select id="listPermissions" resultType="com.hotel.basicdata.entity.Permission">
         SELECT permission_id, permission_name, permission_code FROM permission ORDER BY permission_id
     </select>
+    <!-- 新增一条权限 插入后把生成的权限编号拿回来填到对象里面 -->
     <insert id="insertPermission" useGeneratedKeys="true" keyProperty="permissionId">
         INSERT INTO permission (permission_name, permission_code) VALUES (#{permissionName}, #{permissionCode})
     </insert>
+    <!-- 修改权限名称和标识 按编号定位只改这一行 -->
     <update id="updatePermission">
         UPDATE permission SET permission_name = #{permissionName}, permission_code = #{permissionCode}
         WHERE permission_id = #{permissionId}
     </update>
 
+    <!-- 查顾客列表 传了搜索词就按姓名或者手机号模糊匹配 -->
+    <!-- 没传就查全部顾客 最后按顾客编号排好序 -->
     <select id="listCustomers" resultType="com.hotel.basicdata.entity.Customer">
         SELECT customer_id, name, phone, id_card_no, member_level FROM customer
         <where>
@@ -74,16 +116,22 @@
         </where>
         ORDER BY customer_id
     </select>
+    <!-- 新增一位顾客 把姓名手机号身份证号会员等级写进顾客表 -->
+    <!-- 插入后把生成的顾客编号拿回来填到对象里面 -->
     <insert id="insertCustomer" useGeneratedKeys="true" keyProperty="customerId">
         INSERT INTO customer (name, phone, id_card_no, member_level)
         VALUES (#{name}, #{phone}, #{idCardNo}, #{memberLevel})
     </insert>
+    <!-- 修改顾客档案 按编号定位只改这一行 -->
+    <!-- 姓名手机号身份证号会员等级一起更新 -->
     <update id="updateCustomer">
         UPDATE customer SET name = #{name}, phone = #{phone}, id_card_no = #{idCardNo},
                member_level = #{memberLevel}
         WHERE customer_id = #{customerId}
     </update>
 
+    <!-- 查房型列表 传了搜索词就按房型名称模糊匹配 -->
+    <!-- 基础价格可住人数和状态都查出来给前端显示 -->
     <select id="listRoomTypes" resultType="com.hotel.basicdata.entity.RoomType">
         SELECT room_type_id, type_name, base_price, capacity, status FROM room_type
         <where>
@@ -93,17 +141,27 @@
         </where>
         ORDER BY room_type_id
     </select>
+    <!-- 新增一种房型 把名称基础价格可住人数写进房型表 -->
+    <!-- 状态不用写 数据库会给默认值 插入后把生成的编号拿回来 -->
     <insert id="insertRoomType" useGeneratedKeys="true" keyProperty="roomTypeId">
         INSERT INTO room_type (type_name, base_price, capacity) VALUES (#{typeName}, #{basePrice}, #{capacity})
     </insert>
+    <!-- 修改房型名称基础价格和可住人数 按编号定位只改这一行 -->
+    <!-- 状态不在这里改 启用停用走下面单独那一段 -->
     <update id="updateRoomType">
         UPDATE room_type SET type_name = #{typeName}, base_price = #{basePrice}, capacity = #{capacity}
         WHERE room_type_id = #{roomTypeId}
     </update>
+    <!-- 只改某种房型的启用停用状态 -->
+    <!-- 停用代替删除 已经引用它的房间和历史订单不受影响 -->
     <update id="updateRoomTypeStatus">
         UPDATE room_type SET status = #{status} WHERE room_type_id = #{roomTypeId}
     </update>
 
+    <!-- 查客房列表 房间表里面只有房型编号 -->
+    <!-- 所以要连上房型表才能把房型名称一起查出来给前端显示 -->
+    <!-- 四个筛选条件都是动态拼的 传了哪个就拼哪个 -->
+    <!-- keyword 按房号模糊查 其余三个是精确匹配 最后按房号排好序 -->
     <select id="listRooms" resultType="com.hotel.basicdata.entity.Room">
         SELECT r.room_id, r.room_no, r.floor, r.room_type_id, t.type_name AS room_type_name,
                r.clean_status, r.status
@@ -116,20 +174,31 @@
         </where>
         ORDER BY r.room_no
     </select>
+    <!-- 新增一间客房 把房号楼层和所属房型写进房间表 -->
+    <!-- 清洁状态和启用状态不用写 数据库会给默认值 -->
+    <!-- 插入后把生成的客房编号拿回来填到对象里面 -->
     <insert id="insertRoom" useGeneratedKeys="true" keyProperty="roomId">
         INSERT INTO room (room_no, floor, room_type_id) VALUES (#{roomNo}, #{floor}, #{roomTypeId})
     </insert>
+    <!-- 修改客房房号楼层和所属房型 按编号定位只改这一行 -->
+    <!-- 清洁状态和启用状态不在这里改 它们各有单独的一段 -->
     <update id="updateRoom">
         UPDATE room SET room_no = #{roomNo}, floor = #{floor}, room_type_id = #{roomTypeId}
         WHERE room_id = #{roomId}
     </update>
+    <!-- 只改某间客房的启用停用状态 -->
+    <!-- 停用的房间不能再安排客人入住 -->
     <update id="updateRoomStatus">
         UPDATE room SET status = #{status} WHERE room_id = #{roomId}
     </update>
+    <!-- 只改某间客房的清洁状态 -->
+    <!-- 打扫完改干净 退房后改脏房 这个状态影响能不能直接入住 -->
     <update id="updateRoomCleanStatus">
         UPDATE room SET clean_status = #{cleanStatus} WHERE room_id = #{roomId}
     </update>
 
+    <!-- 查商品列表 传了搜索词就按商品名称模糊匹配 -->
+    <!-- 售价库存数量和上下架状态都查出来给前端显示 -->
     <select id="listGoods" resultType="com.hotel.basicdata.entity.Goods">
         SELECT goods_id, goods_name, sale_price, stock_qty, status FROM goods
         <where>
@@ -139,13 +208,18 @@
         </where>
         ORDER BY goods_id
     </select>
+    <!-- 新增一件商品 把名称售价库存数量写进商品表 -->
+    <!-- 状态不用写 数据库会给默认值 插入后把生成的编号拿回来 -->
     <insert id="insertGoods" useGeneratedKeys="true" keyProperty="goodsId">
         INSERT INTO goods (goods_name, sale_price, stock_qty) VALUES (#{goodsName}, #{salePrice}, #{stockQty})
     </insert>
+    <!-- 修改商品名称售价和库存数量 按编号定位只改这一行 -->
     <update id="updateGoods">
         UPDATE goods SET goods_name = #{goodsName}, sale_price = #{salePrice}, stock_qty = #{stockQty}
         WHERE goods_id = #{goodsId}
     </update>
+    <!-- 只改某件商品的上下架状态 -->
+    <!-- 下架代替删除 以前的消费记录还能对得上这件商品 -->
     <update id="updateGoodsStatus">
         UPDATE goods SET status = #{status} WHERE goods_id = #{goodsId}
     </update>

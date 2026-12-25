@@ -1,8 +1,18 @@
 <?xml version="1.0" encoding="UTF-8" ?>
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!-- 这个文件是前台模块的数据库操作清单 -->
+<!-- Java 那边调用哪个方法 就来这里找同名的那段 SQL 来执行 -->
+<!-- namespace 写的是 Mapper 接口的完整名字 靠它把这个文件和 Java 接口对上 -->
 <mapper namespace="com.hotel.frontdesk.mapper.FrontDeskMapper">
 
+    <!-- 这一段是查入住单列表 前台页面上那张表的数据就是它查出来的 -->
+    <!-- 入住单表里只有顾客编号 所以要连上顾客表才能拿到客人名字 -->
+    <!-- room_nos 是现在还住着的房号拼成的字符串 多间房用逗号隔开 -->
+    <!-- 只拼结束时间还是空的用房记录 换房换掉的旧房号不会出现在这里 -->
+    <!-- status 传了就按状态筛 keyword 可以按客人名字模糊搜 -->
+    <!-- keyword 也可以直接输完整入住单编号精确找那一张单 -->
+    <!-- 最后按入住时间倒序排 最新开的单排在最前面 -->
     <select id="listCheckIns" resultType="com.hotel.frontdesk.entity.FrontDeskEntities$CheckIn">
         SELECT ci.check_in_id, ci.customer_id, c.name AS customer_name, ci.reservation_id,
                ci.check_in_time, ci.expected_check_out, ci.actual_check_out, ci.status,
@@ -21,6 +31,9 @@
         ORDER BY ci.check_in_time DESC
     </select>
 
+    <!-- 这一段是按编号查单张入住单 -->
+    <!-- 同样连上顾客表把客人名字一起查出来 -->
+    <!-- 查不到就返回空 Java 那边据此判断这张单不存在 -->
     <select id="findCheckIn" resultType="com.hotel.frontdesk.entity.FrontDeskEntities$CheckIn">
         SELECT ci.check_in_id, ci.customer_id, c.name AS customer_name, ci.reservation_id,
                ci.check_in_time, ci.expected_check_out, ci.actual_check_out, ci.status,
@@ -29,36 +42,66 @@
         WHERE ci.check_in_id = #{checkInId}
     </select>
 
+    <!-- 这一段是新建一张入住单 状态直接写成在住 -->
+    <!-- useGeneratedKeys 表示插入后把数据库生成的编号拿回来 -->
+    <!-- 拿回来的编号填进 Java 对象的 checkInId 后面分房登记住客都要用它 -->
     <insert id="insertCheckIn" useGeneratedKeys="true" keyProperty="checkInId">
         INSERT INTO check_in (customer_id, reservation_id, check_in_time, expected_check_out, status)
         VALUES (#{customerId}, #{reservationId}, #{checkInTime}, #{expectedCheckOut}, 'STAYING')
     </insert>
+    <!-- 这一段是数一下某个顾客编号在顾客表里存不存在 -->
+    <!-- 登记同行住客之前先校验一下 编号是瞎填的就拦下来 -->
+    <!-- 查出来是零就说明没有这个顾客 -->
     <select id="countCustomer" resultType="int">
         SELECT COUNT(*) FROM customer WHERE customer_id = #{customerId}
     </select>
+    <!-- 这一段是给入住单登记一位同行住客 -->
+    <!-- INSERT IGNORE 表示已经登记过就跳过 不会因为重复登记报错 -->
+    <!-- 这样同一个人被重复提交也不会把整个入住流程弄失败 -->
     <insert id="insertGuest">
         INSERT IGNORE INTO check_in_guest (check_in_id, customer_id) VALUES (#{checkInId}, #{customerId})
     </insert>
+    <!-- 这一段是把预订单状态改成已入住 -->
+    <!-- 条件里带上原状态必须是已预订 防止把已取消的单也改掉 -->
+    <!-- 改完以后同一张预订单就不能再拿来重复开房了 -->
     <update id="markReservationCheckedIn">
         UPDATE reservation SET status = 'CHECKED_IN'
         WHERE reservation_id = #{reservationId} AND status = 'BOOKED'
     </update>
+    <!-- 这一段是查某张预订单现在是什么状态 -->
+    <!-- 带着预订单办理入住之前先看一眼状态对不对 -->
+    <!-- 查不到或者状态不是已预订 Java 那边都会拦下来 -->
     <select id="findReservationStatus" resultType="java.lang.String">
         SELECT status FROM reservation WHERE reservation_id = #{reservationId}
     </select>
+    <!-- 这一段是查某位顾客的会员等级 -->
+    <!-- 一来确认这位顾客真的存在 查不到就说明编号不对 -->
+    <!-- 二来会员等级决定分房时房价按哪一档来算 -->
     <select id="findCustomerMemberLevel" resultType="java.lang.String">
         SELECT member_level FROM customer WHERE customer_id = #{customerId}
     </select>
 
+    <!-- 这一段是数一下某间房现在能不能分配给客人 -->
+    <!-- 房间得是启用状态 还得是干净的 两个条件都要满足 -->
+    <!-- 还得没有正在住的用房记录 有人住着就不能再分给别人 -->
+    <!-- 数出来是一才算能分配 是零就说明至少有一条不满足 -->
     <select id="countAssignableRoom" resultType="int">
         SELECT COUNT(*) FROM room r
         WHERE r.room_id = #{roomId} AND r.status = 'ENABLED' AND r.clean_status = 'CLEAN'
           AND NOT EXISTS (SELECT 1 FROM room_use ru
                            WHERE ru.room_id = r.room_id AND ru.end_time IS NULL)
     </select>
+    <!-- 这一段是查某间房属于哪个房型 -->
+    <!-- 房价是按房型定的 所以分房之前要先拿到房型编号 -->
     <select id="findRoomTypeId" resultType="java.lang.Long">
         SELECT room_type_id FROM room WHERE room_id = #{roomId}
     </select>
+    <!-- 这一段是查某个房型在某一天的每晚房价 -->
+    <!-- 先找这个会员等级专属的价格规则 日期要落在规则有效期里面 -->
+    <!-- 有多条规则都符合时优先级别高的先用 级别一样就用后建的那条 -->
+    <!-- 会员专属规则找不到就退一步找不分会员等级的通用规则 -->
+    <!-- 通用规则也找不到就用房型表里的基础价兜底 -->
+    <!-- COALESCE 就是按这个顺序取第一个查到的价格 -->
     <select id="findNightlyPrice" resultType="java.math.BigDecimal">
         SELECT COALESCE(
             (SELECT nightly_price FROM price_rule
@@ -72,54 +115,92 @@
             (SELECT base_price FROM room_type WHERE room_type_id = #{roomTypeId}))
     </select>
 
+    <!-- 这一段是新建一条用房记录 表示这张单开始住这间房 -->
+    <!-- 每晚房价在这一刻就存进去 后面价格规则变了也不影响这条记录 -->
+    <!-- 结束时间先不填 等换房或者退房时再补上 -->
     <insert id="insertRoomUse" useGeneratedKeys="true" keyProperty="roomUseId">
         INSERT INTO room_use (check_in_id, room_id, start_time, nightly_price)
         VALUES (#{checkInId}, #{roomId}, #{startTime}, #{nightlyPrice})
     </insert>
+    <!-- 这一段是查某张入住单的全部用房记录 -->
+    <!-- 连上房间表把房号一起查出来 页面上才看得懂住的是哪间 -->
+    <!-- 按开始时间排好序 换过房的能看出先住哪间后住哪间 -->
     <select id="listRoomUses" resultType="com.hotel.frontdesk.entity.FrontDeskEntities$RoomUse">
         SELECT ru.room_use_id, ru.check_in_id, ru.room_id, r.room_no,
                ru.start_time, ru.end_time, ru.nightly_price, ru.room_fee
         FROM room_use ru JOIN room r ON r.room_id = ru.room_id
         WHERE ru.check_in_id = #{checkInId} ORDER BY ru.start_time
     </select>
+    <!-- 这一段是查某张入住单在某间房上还没结束的用房记录 -->
+    <!-- 换房之前靠它确认原房间确实是这张单正在住的 -->
+    <!-- 查不到就说明这间房不在这张单的在住用房里面 -->
     <select id="findActiveRoomUse" resultType="com.hotel.frontdesk.entity.FrontDeskEntities$RoomUse">
         SELECT ru.room_use_id, ru.check_in_id, ru.room_id, r.room_no,
                ru.start_time, ru.end_time, ru.nightly_price, ru.room_fee
         FROM room_use ru JOIN room r ON r.room_id = ru.room_id
         WHERE ru.check_in_id = #{checkInId} AND ru.room_id = #{roomId} AND ru.end_time IS NULL
     </select>
+    <!-- 这一段是结束一条用房记录 把结束时间和房费写回去 -->
+    <!-- 条件里带上结束时间必须是空的 防止同一条记录被结束两次 -->
+    <!-- 房费是 Java 那边按晚数乘房价算好以后传进来的 -->
     <update id="endRoomUse">
         UPDATE room_use SET end_time = #{endTime}, room_fee = #{roomFee}
         WHERE room_use_id = #{roomUseId} AND end_time IS NULL
     </update>
+    <!-- 这一段是把一间房置成脏房 -->
+    <!-- 客人离开以后马上置脏 这样它就不会被分给下一位客人 -->
     <update id="markRoomDirty">
         UPDATE room SET clean_status = 'DIRTY' WHERE room_id = #{roomId}
     </update>
+    <!-- 这一段是生成一条房务任务 退房检查和清洁都走这里 -->
+    <!-- 任务状态直接写成待处理 日期记的是生成任务那天 -->
+    <!-- INSERT IGNORE 表示同样的任务已经有了就跳过不重复生成 -->
+    <!-- 房务那边把任务做完以后房间才能重新变干净拿去分配 -->
     <insert id="insertHousekeepingTask">
         INSERT IGNORE INTO housekeeping_task (room_id, check_in_id, task_type, task_date, status)
         VALUES (#{roomId}, #{checkInId}, #{taskType}, #{taskDate}, 'PENDING')
     </insert>
 
+    <!-- 这一段是往付款表里记一笔钱 押金预收款结算退押金都走这里 -->
+    <!-- 靠 payment_type 区分这笔钱是什么性质的 -->
+    <!-- 退房时 SETTLEMENT 记应收全额 DEPOSIT_REFUND 记退回的押金全额 -->
+    <!-- 插入后把数据库生成的付款编号拿回来填进 Java 对象 -->
     <insert id="insertPayment" useGeneratedKeys="true" keyProperty="paymentId">
         INSERT INTO payment (check_in_id, reservation_id, payment_type, amount, pay_method)
         VALUES (#{checkInId}, #{reservationId}, #{paymentType}, #{amount}, #{payMethod})
     </insert>
+    <!-- 这一段是查某张入住单的全部付款记录 -->
+    <!-- 按付款时间排好序 账单上能看出每一笔钱是什么时候记的 -->
+    <!-- 算已付合计和算要退的押金都要用到这份列表 -->
     <select id="listPayments" resultType="com.hotel.frontdesk.entity.FrontDeskEntities$Payment">
         SELECT payment_id, check_in_id, reservation_id, payment_type, amount, pay_method, paid_at
         FROM payment WHERE check_in_id = #{checkInId} ORDER BY paid_at
     </select>
 
+    <!-- 这一段是查某个商品的售价 -->
+    <!-- 条件里带上商品必须是启用状态 停售的商品查不到价格 -->
+    <!-- 查不到价格 Java 那边就报商品不存在或已停售 -->
     <select id="findGoodsPrice" resultType="java.math.BigDecimal">
         SELECT sale_price FROM goods WHERE goods_id = #{goodsId} AND status = 'ENABLED'
     </select>
+    <!-- 这一段是扣商品库存 登记消费之前先扣 -->
+    <!-- 条件里带上库存必须够扣 库存不够这句就更新不到任何行 -->
+    <!-- Java 那边看更新行数是零就知道库存不足并把消费拦下来 -->
+    <!-- 查和扣合成一句能避免两个人同时买最后一件都成功 -->
     <update id="decreaseGoodsStock">
         UPDATE goods SET stock_qty = stock_qty - #{quantity}
         WHERE goods_id = #{goodsId} AND stock_qty &gt;= #{quantity}
     </update>
+    <!-- 这一段是登记一笔客房消费 -->
+    <!-- 单价存的是登记这一刻查到的售价 后面商品改价不影响这笔账 -->
+    <!-- 数量和单价都存好 消费金额在列表查询时能一起读出来 -->
     <insert id="insertConsumption" useGeneratedKeys="true" keyProperty="consumptionId">
         INSERT INTO consumption (check_in_id, goods_id, quantity, unit_price)
         VALUES (#{checkInId}, #{goodsId}, #{quantity}, #{unitPrice})
     </insert>
+    <!-- 这一段是查某张入住单的全部消费记录 -->
+    <!-- 连上商品表把商品名字一起查出来 只看编号看不懂买了什么 -->
+    <!-- 按消费时间排好序 账单上能按顺序展开每一笔消费 -->
     <select id="listConsumptions" resultType="com.hotel.frontdesk.entity.FrontDeskEntities$Consumption">
         SELECT cs.consumption_id, cs.check_in_id, cs.goods_id, g.goods_name,
                cs.quantity, cs.unit_price, cs.amount, cs.consumed_at
@@ -127,10 +208,17 @@
         WHERE cs.check_in_id = #{checkInId} ORDER BY cs.consumed_at
     </select>
 
+    <!-- 这一段是续住时把预计离店时间更新成新时间 -->
+    <!-- 条件里带上状态必须是在住 已退房的单改不动 -->
+    <!-- 新时间比原时间晚这个判断在 Java 那边先做过 -->
     <update id="extendCheckIn">
         UPDATE check_in SET expected_check_out = #{expectedCheckOut}
         WHERE check_in_id = #{checkInId} AND status = 'STAYING'
     </update>
+    <!-- 这一段是退房时把入住单状态改成已退房 -->
+    <!-- 实际离店时间和结算金额一起写回去 结算金额就是应收全额 -->
+    <!-- 条件里带上状态必须是在住 防止同一张单被退房两次 -->
+    <!-- 钱的账在付款表里另外记 这里只负责把入住单本身收尾 -->
     <update id="checkout">
         UPDATE check_in SET status = 'CHECKED_OUT', actual_check_out = #{actualCheckOut},
                settlement_amount = #{settlementAmount}
