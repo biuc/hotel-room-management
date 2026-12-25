@@ -53,7 +53,15 @@ db/         initializeTables.sql 为六人 SQL 片段按功能拼装的总初始
 
 环境要求：JDK 17、Node ^22.18 或 >=24.12、pnpm 10、MySQL 8。
 
-后端（先在 MySQL 建库 `hotel_room_management`，密码用环境变量传入，不写进仓库）：
+数据库（先在 MySQL 建库 `hotel_room_management`，依次执行建表、初始数据，验收演示数据可选）：
+
+```bash
+mysql -uroot -p hotel_room_management < db/initializeTables.sql
+mysql -uroot -p hotel_room_management < db/seed.sql
+mysql -uroot -p hotel_room_management < db/demo-data.sql
+```
+
+后端（密码用环境变量传入）：
 
 ```bash
 cd backend
@@ -72,5 +80,6 @@ pnpm dev
 
 ## 当前状态
 
-- 需求分析已完成（v5），存放在课程资料仓库 `spim-myth` 的 `lis/shujvku/work-group/2/v5/`。
-- 项目骨架已搭建：后端单工程分包、前端按模块分目录、每模块一个占位页和 ping 接口；业务代码待各模块填充，建表 SQL 待 E-R 转关系模式定版。
+- 六个模块全部完成：基础数据、预订、前台、房务、房价查询、统计投诉，共 33 项功能需求。
+- 数据库 18 张表，建表脚本 `db/initializeTables.sql`，初始数据 `db/seed.sql`，验收演示数据 `db/demo-data.sql`。
+- 已做接口组合测试与前端页面测试，脚本在 `tests/`。
