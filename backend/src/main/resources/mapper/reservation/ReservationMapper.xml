@@ -1,9 +1,31 @@
 <?xml version="1.0" encoding="UTF-8" ?>
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!-- 这个文件就是客房预定模块的数据库操作清单 -->
+<!-- Java 那边调用哪个方法 就来这里找同名的那段 SQL 来执行 -->
+<!-- namespace 写的是 Mapper 接口的完整名字 靠它把这个文件和 Java 接口对上 -->
+<!-- 参数都是用占位符传进去的 走的是预编译 不会被拼成 SQL 注入 -->
 <mapper namespace="com.hotel.reservation.mapper.ReservationMapper">
 
     <!-- 可预订数量 = 启用客房数 - 时段重叠的有效预订房间数 - 时段重叠的在住用房数 -->
+    <!-- 这一段是算可用房量的公共部分 下面两个查询都要用它 -->
+    <!-- 上面那行原有注释已经把计算公式写出来了 -->
+    <!-- 先把这段抽出来放这里 后面直接引用 就不用把同样的 SQL 写两遍 -->
+    <!-- 查出来的是房型编号 房型名字 基础价 可住人数 -->
+    <!-- total_rooms 是这种房型下面启用状态的房间总数 -->
+    <!-- 停用的房间不算进去 因为停用的房根本不能安排客人住 -->
+    <!-- reserved_rooms 是这个时间段已经被有效预订占掉的间数 -->
+    <!-- 只统计已预订状态的预订 已取消和已过期的不占房 -->
+    <!-- 判断预订和查询时间撞没撞上就看两个时间段有没有重叠 -->
+    <!-- 已有预订的到店时间比查询结束时间早 -->
+    <!-- 而且已有预订的离店时间比查询开始时间晚 -->
+    <!-- 这两个都成立就说明时间撞上了 这几间房得算被占着 -->
+    <!-- 一条预订可以订好几间 所以这里是把 room_count 加起来不是数条数 -->
+    <!-- COALESCE 的意思是没有预订时求和结果是空的 这时候就当成零 -->
+    <!-- occupied_rooms 是这个时间段已经有人住着的房间数 -->
+    <!-- 用房记录的结束时间是空的 就说明客人还没退房 -->
+    <!-- 用房记录里只有房间编号 所以要连上房间表才知道是哪种房型 -->
+    <!-- 最后只查启用状态的房型 停用的房型压根不出现在结果里 -->
     <sql id="availabilitySelect">
         SELECT t.room_type_id, t.type_name, t.base_price, t.capacity,
                (SELECT COUNT(*) FROM room r
@@ -19,6 +41,14 @@
         WHERE t.status = 'ENABLED'
     </sql>
 
+    <!-- 这一段是查所有房型在这个时间段还能订几间 -->
+    <!-- resultType 写的是查出来的每一行要装进哪个 Java 类里面 -->
+    <!-- 先把上面那段公共查询当成一张临时表 再在外面算可用数 -->
+    <!-- 这么套一层是因为可用数是拿总数减已预订再减在住算出来的 -->
+    <!-- available_rooms 就是最后还能订的间数 前端展示的就是它 -->
+    <!-- if 是 MyBatis 的动态拼 SQL 写法 -->
+    <!-- 传了房型编号就只查这一种房型 没传就全查 -->
+    <!-- 最后按房型编号排好序 每次查出来的顺序都稳定一致 -->
     <select id="listAvailability" resultType="com.hotel.reservation.entity.Availability">
         SELECT a.*, (a.total_rooms - a.reserved_rooms - a.occupied_rooms) AS available_rooms
         FROM (<include refid="availabilitySelect"/>
@@ -26,11 +56,26 @@
         ) a ORDER BY a.room_type_id
     </select>
 
+    <!-- 这一段是只查某一种房型的可用情况 登记预订之前用它验房量 -->
+    <!-- 算法和上面列表查询完全一样 只是把房型编号定死了只查一种 -->
+    <!-- 查不到结果就说明房型不存在或者已经停用了 Java 那边会报错拦下来 -->
+    <!-- 查到了就拿 available_rooms 和客人要订的间数比够不够 -->
     <select id="findAvailability" resultType="com.hotel.reservation.entity.Availability">
         SELECT a.*, (a.total_rooms - a.reserved_rooms - a.occupied_rooms) AS available_rooms
         FROM (<include refid="availabilitySelect"/> AND t.room_type_id = #{roomTypeId}) a
     </select>
 
+    <!-- 这一段是预订列表查询 页面上那张预订表的数据就是它查出来的 -->
+    <!-- 预订表里存的只是顾客编号和房型编号 页面上要显示的是名字 -->
+    <!-- 所以要连上顾客表拿顾客名字 连上房型表拿房型名字 -->
+    <!-- where 和 if 是 MyBatis 的动态拼 SQL 写法 -->
+    <!-- 前端传了哪个筛选条件 就拼上哪个条件 没传就不拼 -->
+    <!-- keyword 是关键词 顾客名字里面模糊搜 预订单编号精确对 -->
+    <!-- 编号是数字类型 要先转成字符串才能和关键词比 -->
+    <!-- status 按预订状态筛 customerId 按顾客筛 -->
+    <!-- start 和 end 是时间范围 筛和这段时间有重叠的预订 -->
+    <!-- 判断重叠的办法还是看预订的到店离店和查询范围交叉不交叉 -->
+    <!-- 最后按计划到店时间倒序排 最近要到店的排在最前面 -->
     <select id="listReservations" resultType="com.hotel.reservation.entity.Reservation">
         SELECT rv.reservation_id, rv.customer_id, c.name AS customer_name,
                rv.room_type_id, t.type_name AS room_type_name, rv.room_count,
@@ -52,6 +97,11 @@
         ORDER BY rv.planned_check_in DESC
     </select>
 
+    <!-- 这一段是按预订单编号查单条预订 -->
+    <!-- 查的字段和连表方式和上面列表查询一样 只是定位到具体一条 -->
+    <!-- 取消预订之前先用它看看这条预订在不在 现在是什么状态 -->
+    <!-- 登记完也用它把带顾客名字和房型名字的完整信息查回来返回 -->
+    <!-- 编号对不上就查不到结果 Java 那边按不存在处理 -->
     <select id="findById" resultType="com.hotel.reservation.entity.Reservation">
         SELECT rv.reservation_id, rv.customer_id, c.name AS customer_name,
                rv.room_type_id, t.type_name AS room_type_name, rv.room_count,
@@ -63,6 +113,12 @@
         WHERE rv.reservation_id = #{reservationId}
     </select>
 
+    <!-- 这一段是登记一条新预订 把组装好的数据插进预订表 -->
+    <!-- 状态直接写成已预订 表示这条预订正式生效占着房 -->
+    <!-- hold_deadline 是保留截止时间 Java 那边算好传进来 -->
+    <!-- useGeneratedKeys 的意思是插入之后把数据库自动生成的编号拿回来 -->
+    <!-- 拿回来的编号会填到 Java 对象的 reservationId 属性里面 -->
+    <!-- 这样登记完马上就能按编号把完整信息查回来 -->
     <insert id="insert" useGeneratedKeys="true" keyProperty="reservationId">
         INSERT INTO reservation (customer_id, room_type_id, room_count,
                                  planned_check_in, planned_check_out, hold_deadline, status)
@@ -70,15 +126,30 @@
                 #{plannedCheckIn}, #{plannedCheckOut}, #{holdDeadline}, 'BOOKED')
     </insert>
 
+    <!-- 这一段是取消预订 把状态改成已取消 -->
+    <!-- 条件里除了编号还要求当前状态必须是已预订 -->
+    <!-- 这样已经取消或者已经过期的预订不会被重复改状态 -->
+    <!-- 就算 Java 那边判断漏了 这一层也能兜住不会改错 -->
+    <!-- 改完以后这条预订就不再占房量了 -->
     <update id="cancel">
         UPDATE reservation SET status = 'CANCELLED'
         WHERE reservation_id = #{reservationId} AND status = 'BOOKED'
     </update>
 
+    <!-- 这一段是把超时未入住的预订批量改成已过期 -->
+    <!-- 只动已预订状态而且保留截止时间已经到了的那些 -->
+    <!-- now 是 Java 那边传进来的当前时间 -->
+    <!-- 定时任务每 5 分钟调一次 手工接口也能立刻调一次 -->
+    <!-- 改成已过期以后占的房间数自动释放 别人就能订了 -->
+    <!-- 已经处理过的预订状态变了 下次扫到也不会重复处理 -->
     <update id="expireOverdue">
         UPDATE reservation SET status = 'EXPIRED'
         WHERE status = 'BOOKED' AND hold_deadline &lt;= #{now}
     </update>
+    <!-- 这一段是数一下某个顾客编号在顾客表里面存不存在 -->
+    <!-- 登记预订之前先校验一下顾客是不是真有这个人 -->
+    <!-- 查出来是零就说明这个编号是瞎填的 Java 那边会报错拦下来 -->
+    <!-- 这样就不会登记出一条挂在不存在顾客名下的预订 -->
     <select id="countCustomer" resultType="int">
         SELECT COUNT(*) FROM customer WHERE customer_id = #{customerId}
     </select>
