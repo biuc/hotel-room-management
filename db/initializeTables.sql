@@ -147,7 +147,7 @@ CREATE TABLE reservation (
 -- 入住单、用房记录（换房靠结束旧记录+新增新记录实现）、消费明细、收退款流水。
 -- 收退款流水可挂入住单，也可只挂预订单（预订押金/取消退款），二者至少挂一个。
 -- 金额口径：amount 恒为正数，方向由 payment_type 决定；
--- 营业额只统计 SETTLEMENT（结算收款）减 REFUND（退款），押金/预收款不计营业额。
+-- 营业额只统计 SETTLEMENT（结算收款）减 REFUND（退款），押金/预收款及其退回不计营业额；退房结算按应收全额记 SETTLEMENT。
 
 CREATE TABLE check_in (
     check_in_id       BIGINT        NOT NULL AUTO_INCREMENT COMMENT '入住单号',
@@ -218,7 +218,7 @@ CREATE TABLE payment (
     payment_id     BIGINT        NOT NULL AUTO_INCREMENT COMMENT '流水编号',
     check_in_id    BIGINT        NULL COMMENT '关联入住单',
     reservation_id BIGINT        NULL COMMENT '关联预订单（预订押金/取消退款时使用）',
-    payment_type   VARCHAR(20)   NOT NULL COMMENT '款项类型：DEPOSIT押金/PREPAY预收款/SETTLEMENT结算收款/REFUND退款',
+    payment_type   VARCHAR(20)   NOT NULL COMMENT '款项类型：DEPOSIT押金/PREPAY预收款/SETTLEMENT结算收款/REFUND退款/DEPOSIT_REFUND押金预收款退回',
     amount         DECIMAL(10,2) NOT NULL COMMENT '金额，恒为正数，方向由款项类型决定',
     pay_method     VARCHAR(20)   NOT NULL COMMENT '支付方式：CASH现金/CARD刷卡/WECHAT微信/ALIPAY支付宝',
     paid_at        DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '入账时间',
@@ -232,7 +232,7 @@ CREATE TABLE payment (
     CONSTRAINT fk_payment_operator FOREIGN KEY (operator_id) REFERENCES sys_user (user_id),
     CONSTRAINT ck_payment_target CHECK (check_in_id IS NOT NULL OR reservation_id IS NOT NULL),
     CONSTRAINT ck_payment_amount CHECK (amount > 0),
-    CONSTRAINT ck_payment_type CHECK (payment_type IN ('DEPOSIT', 'PREPAY', 'SETTLEMENT', 'REFUND')),
+    CONSTRAINT ck_payment_type CHECK (payment_type IN ('DEPOSIT', 'PREPAY', 'SETTLEMENT', 'REFUND', 'DEPOSIT_REFUND')),
     CONSTRAINT ck_payment_method CHECK (pay_method IN ('CASH', 'CARD', 'WECHAT', 'ALIPAY'))
 ) ENGINE = InnoDB COMMENT = '收退款流水';
 
