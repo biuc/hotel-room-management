@@ -1,5 +1,5 @@
 -- 宾馆客房管理系统初始数据
--- 在 db/initializeTables.sql 执行后运行：mysql -u root -p hotel_room_management < db/seed.sql
+-- 在 数据库脚本/initializeTables.sql 执行后运行：mysql -u root -p hotel_room_management < 数据库脚本/seed.sql
 -- 注意：sys_user 的 password_hash 为占位值，首次部署必须由程序按 BCrypt 重新生成并替换。
 
 SET NAMES utf8mb4;

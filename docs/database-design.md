@@ -1,8 +1,8 @@
 # 数据库设计说明
 
 宾馆客房管理系统逻辑结构设计：概念设计（E-R 图）转关系模式的结果，
-建表脚本为 `db/initializeTables.sql`（六份组员 SQL 片段按功能拼装），
-初始数据为 `db/seed.sql`。数据库 MySQL 8，字符集 utf8mb4，
+建表脚本为 `数据库脚本/initializeTables.sql`（六份组员 SQL 片段按功能拼装），
+初始数据为 `数据库脚本/seed.sql`。数据库 MySQL 8，字符集 utf8mb4，
 表名与字段名小写下划线，金额统一 `DECIMAL(10,2)`。
 
 ## 一、对概念设计的修正

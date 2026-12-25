@@ -1,5 +1,5 @@
 -- 宾馆客房管理系统数据库课设演示数据
--- 前提：已经执行 db/initializeTables.sql 和 db/seed.sql
+-- 前提：已经执行 数据库脚本/initializeTables.sql 和 数据库脚本/seed.sql
 -- 用法：在 hotel_room_management 库里整段执行一次，不要重复执行
 
 SET NAMES utf8mb4;
