@@ -28,7 +28,7 @@ import java.util.Set;
 @Service
 public class FrontDeskService {
 
-    private static final Set<String> PAYMENT_TYPES = Set.of("DEPOSIT", "PREPAY", "SETTLEMENT", "REFUND");
+    private static final Set<String> PAYMENT_TYPES = Set.of("DEPOSIT", "PREPAY", "SETTLEMENT", "REFUND", "DEPOSIT_REFUND");
     private static final Set<String> PAY_METHODS = Set.of("CASH", "CARD", "WECHAT", "ALIPAY");
 
     private final FrontDeskMapper mapper;
@@ -162,10 +162,23 @@ public class FrontDeskService {
             }
         }
         Bill bill = buildBill(checkInId, now);
-        if (bill.balance().signum() > 0) {
-            insertSettlement(checkInId, "SETTLEMENT", bill.balance(), payMethod);
-        } else if (bill.balance().signum() < 0) {
-            insertSettlement(checkInId, "REFUND", bill.balance().negate(), payMethod);
+        // 结算按应收全额记一笔 SETTLEMENT，营收统计读到的才是完整房费与消费；
+        // 押金与预收款是暂收款，退房时整笔退回并记 DEPOSIT_REFUND，不冲减营收。
+        // 两笔相抵后客人实际补交或退回的现金仍等于原差额，账单余额归零。
+        BigDecimal held = BigDecimal.ZERO;
+        for (Payment payment : bill.payments()) {
+            if ("DEPOSIT".equals(payment.getPaymentType())
+                    || "PREPAY".equals(payment.getPaymentType())) {
+                held = held.add(payment.getAmount());
+            } else if ("DEPOSIT_REFUND".equals(payment.getPaymentType())) {
+                held = held.subtract(payment.getAmount());
+            }
+        }
+        if (bill.receivable().signum() > 0) {
+            insertSettlement(checkInId, "SETTLEMENT", bill.receivable(), payMethod);
+        }
+        if (held.signum() > 0) {
+            insertSettlement(checkInId, "DEPOSIT_REFUND", held, payMethod);
         }
         mapper.checkout(checkInId, now, bill.receivable());
         return buildBill(checkInId, now);
@@ -247,6 +260,7 @@ public class FrontDeskService {
         BigDecimal paidTotal = BigDecimal.ZERO;
         for (Payment payment : payments) {
             paidTotal = "REFUND".equals(payment.getPaymentType())
+                    || "DEPOSIT_REFUND".equals(payment.getPaymentType())
                     ? paidTotal.subtract(payment.getAmount())
                     : paidTotal.add(payment.getAmount());
         }
