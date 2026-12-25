@@ -46,7 +46,7 @@ frontend/   Vue 3 + Vite
   src/common/               请求封装、布局
   src/modules/<模块名>/     一人一个目录：views/ api/ routes.ts
   src/router/               汇总各模块路由
-数据库脚本/         initializeTables.sql 为六人 SQL 片段按功能拼装的总初始化文件，约定见 数据库脚本/README.md
+数据库脚本/         建表脚本.sql 为六人 SQL 片段按功能拼装的总初始化文件
 ```
 
 ## 本地启动
@@ -56,9 +56,9 @@ frontend/   Vue 3 + Vite
 数据库（先在 MySQL 建库 `hotel_room_management`，依次执行建表、初始数据，验收演示数据可选）：
 
 ```bash
-mysql -uroot -p hotel_room_management < 数据库脚本/initializeTables.sql
-mysql -uroot -p hotel_room_management < 数据库脚本/seed.sql
-mysql -uroot -p hotel_room_management < 数据库脚本/demo-data.sql
+mysql -uroot -p hotel_room_management < 数据库脚本/建表脚本.sql
+mysql -uroot -p hotel_room_management < 数据库脚本/初始数据.sql
+mysql -uroot -p hotel_room_management < 数据库脚本/演示数据.sql
 ```
 
 后端（密码用环境变量传入）：
@@ -81,5 +81,5 @@ pnpm dev
 ## 当前状态
 
 - 六个模块全部完成：基础数据、预订、前台、房务、房价查询、统计投诉，共 33 项功能需求。
-- 数据库 18 张表，建表脚本 `数据库脚本/initializeTables.sql`，初始数据 `数据库脚本/seed.sql`，验收演示数据 `数据库脚本/demo-data.sql`。
+- 数据库 18 张表，建表脚本 `数据库脚本/建表脚本.sql`，初始数据 `数据库脚本/初始数据.sql`，验收演示数据 `数据库脚本/演示数据.sql`。
 - 已做接口组合测试与前端页面测试，脚本在 `tests/`。

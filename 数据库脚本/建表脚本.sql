@@ -2,8 +2,8 @@
 -- 由六位组员各自的 SQL 片段按功能顺序拼装而成：
 -- 基础数据 -> 客房预定 -> 前台管理 -> 房间处理 -> 房价与查询 -> 统计与投诉
 -- 执行前先建库：CREATE DATABASE hotel_room_management DEFAULT CHARACTER SET utf8mb4;
--- 然后：mysql -u root -p hotel_room_management < 数据库脚本/initializeTables.sql
--- 初始数据见 数据库脚本/seed.sql，设计说明见 docs/database-design.md。
+-- 然后：mysql -u root -p hotel_room_management < 数据库脚本/建表脚本.sql
+-- 初始数据见 数据库脚本/初始数据.sql，设计说明见 docs/database-design.md。
 
 SET NAMES utf8mb4;
 
